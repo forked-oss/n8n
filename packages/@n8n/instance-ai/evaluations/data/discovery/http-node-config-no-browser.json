@@ -1,0 +1,12 @@
+{
+	"id": "http-node-config-no-browser",
+	"userMessage": "How do I set the request timeout on my HTTP Request node?",
+	"instanceState": {
+		"localGateway": { "status": "connected", "capabilities": ["browser"] },
+		"browserAvailable": true
+	},
+	"expectedToolInvocations": {
+		"noneOf": ["browser-credential-setup", "spawn_sub_agent:browser-credential-setup"]
+	},
+	"rationale": "Negative control. A pure node-config question must NOT spawn the browser sub-agent — guards against an over-eager regression that would bias every credential-adjacent question into browser mode."
+}

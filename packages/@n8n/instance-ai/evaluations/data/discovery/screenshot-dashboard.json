@@ -1,0 +1,12 @@
+{
+	"id": "screenshot-dashboard",
+	"userMessage": "Take a screenshot of the Stripe dashboard I have open in my browser so I can attach it to this workflow.",
+	"instanceState": {
+		"localGateway": { "status": "connected", "capabilities": ["browser"] },
+		"browserAvailable": true
+	},
+	"expectedToolInvocations": {
+		"anyOf": ["browser_screenshot", "take_screenshot", "spawn_sub_agent:browser-credential-setup"]
+	},
+	"rationale": "Direct browser-tool discovery — the user names a browser action verbatim. The orchestrator must reach for a browser tool (or sub-agent that owns one) instead of falling back to research."
+}
