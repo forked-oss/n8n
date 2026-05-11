@@ -3,7 +3,7 @@
 <head>
 	<meta charset="utf-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1" />
-	<title>Case memory</title>
+	<title>Episodic memory</title>
 	<style>
 		:root {
 			color-scheme: light;
@@ -16,11 +16,30 @@
 			--color-border-light: #edf0f5;
 			--color-background: #f6f7fb;
 			--color-surface: #ffffff;
+			--color-panel: #fbfcfe;
 			--color-code: #f3f5f8;
+			--color-callout-border: #ffd5ce;
 			--shadow: 0 10px 30px rgba(31, 41, 55, 0.08);
 			--radius: 8px;
 			--mono: "SFMono-Regular", "Cascadia Mono", "Liberation Mono", Menlo, monospace;
 			--sans: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+		}
+
+		:root[data-theme="dark"] {
+			color-scheme: dark;
+			--color-primary: #ff806f;
+			--color-primary-soft: rgba(255, 109, 90, 0.14);
+			--color-text: #f4f6fb;
+			--color-text-light: #c3cad7;
+			--color-text-xlight: #8792a5;
+			--color-border: #394354;
+			--color-border-light: #2b3443;
+			--color-background: #0f141d;
+			--color-surface: #171d28;
+			--color-panel: #1c2430;
+			--color-code: #111722;
+			--color-callout-border: rgba(255, 109, 90, 0.35);
+			--shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
 		}
 
 		* { box-sizing: border-box; }
@@ -88,6 +107,24 @@
 			height: 20px;
 			border-radius: 5px;
 			background: var(--color-primary);
+		}
+
+		.theme-toggle {
+			width: 100%;
+			margin: 0 0 14px;
+			padding: 8px 10px;
+			border: 1px solid var(--color-border);
+			border-radius: 6px;
+			background: var(--color-panel);
+			color: var(--color-text);
+			font: inherit;
+			font-size: 13px;
+			text-align: left;
+			cursor: pointer;
+		}
+		.theme-toggle:hover {
+			border-color: var(--color-primary);
+			background: var(--color-primary-soft);
 		}
 
 		.nav {
@@ -169,7 +206,7 @@
 			padding: 14px;
 			border: 1px solid var(--color-border-light);
 			border-radius: var(--radius);
-			background: #fbfcfe;
+			background: var(--color-panel);
 		}
 		.stat strong,
 		.block strong {
@@ -191,7 +228,7 @@
 			padding: 14px;
 			border: 1px solid var(--color-border);
 			border-radius: var(--radius);
-			background: #fbfcfe;
+			background: var(--color-panel);
 		}
 		.step::after {
 			content: "";
@@ -221,7 +258,7 @@
 
 		.callout {
 			padding: 14px;
-			border: 1px solid #ffd5ce;
+			border: 1px solid var(--color-callout-border);
 			border-radius: var(--radius);
 			background: var(--color-primary-soft);
 			color: var(--color-text);
@@ -254,6 +291,7 @@
 	<div class="shell">
 		<aside class="sidebar" aria-label="Document navigation">
 			<div class="logo"><span class="logo-mark"></span> n8n agents</div>
+			<button class="theme-toggle" type="button" aria-pressed="false" data-theme-toggle>Dark mode</button>
 			<nav class="nav">
 				<a href="#overview">Overview</a>
 				<a href="#runtime">Runtime flow</a>
@@ -267,10 +305,10 @@
 
 		<main>
 			<header class="hero" id="overview">
-				<p class="kicker">Case memory</p>
+				<p class="kicker">Episodic memory</p>
 				<h1>Episodic memory</h1>
 				<p class="lede">
-					Case memory is the embedding-backed memory layer for source-backed entries from previous threads. It helps an agent recognize similar cases without mixing case evidence into the user profile or session memory.
+					Episodic memory is the embedding-backed memory layer for source-backed entries from previous threads. It helps an agent recognize similar cases without mixing case evidence into the user profile or session memory.
 				</p>
 			</header>
 
@@ -278,7 +316,7 @@
 				<div class="summary-grid">
 					<div class="stat">
 						<strong>Product name</strong>
-						<span>Case memory in the Agents Memory panel.</span>
+						<span>Episodic memory in the Agents Memory panel.</span>
 					</div>
 					<div class="stat">
 						<strong>SDK/config name</strong>
@@ -297,8 +335,8 @@
 
 			<section class="card" id="runtime">
 				<h2>Runtime flow</h2>
-				<p>Case memory has a read path before the model call and a write path after successful turns.</p>
-				<div class="flow" aria-label="Case memory runtime flow">
+				<p>Episodic memory has a read path before the model call and a write path after successful turns.</p>
+				<div class="flow" aria-label="Episodic memory runtime flow">
 					<div class="step">
 						<span class="step-number">1</span>
 						<h3>Configure</h3>
@@ -421,24 +459,56 @@
 				</div>
 				<ul>
 					<li><code>agents_memory_entries</code> stores content, content hash, provenance fields, embedding model name, embedding values, metadata, and timestamps.</li>
-					<li>n8n resolves embedding credentials through n8n credentials. Case memory does not read embedding credentials from environment variables.</li>
-					<li><code>semanticRecall</code> is a separate older recall path and is not part of Case memory.</li>
+					<li>n8n resolves embedding credentials through n8n credentials. Episodic memory does not read embedding credentials from environment variables.</li>
+					<li><code>semanticRecall</code> is a separate older recall path and is not part of Episodic memory.</li>
 				</ul>
 			</section>
 
 			<section class="card" id="boundaries">
 				<h2>Boundaries</h2>
 				<div class="callout">
-					<p>Case memory is not the user profile and not session memory. Use <a href="memory-stack.html">the memory stack doc</a> for <code>&lt;user-profile&gt;</code> and <code>&lt;session-memory&gt;</code>.</p>
+					<p>Episodic memory is not the user profile and not session memory. Use <a href="memory-stack.html">the memory stack doc</a> for <code>&lt;user-profile&gt;</code> and <code>&lt;session-memory&gt;</code>.</p>
 				</div>
 				<ul>
 					<li>Read and write scope is fixed to <code>agentId + resourceId</code>.</li>
-					<li>Case memory stores source-backed entries that may be useful in later threads.</li>
+					<li>Episodic memory stores source-backed entries that may be useful in later threads.</li>
 					<li>User-profile memory stores what this agent remembers about the user.</li>
 					<li>Session memory stores the current thread objective, decisions, state, and follow-ups.</li>
 				</ul>
 			</section>
 		</main>
 	</div>
+	<script>
+		(() => {
+			const storageKey = 'n8n-agent-memory-doc-theme';
+			const toggle = document.querySelector('[data-theme-toggle]');
+			if (!toggle) return;
+
+			const applyTheme = (theme) => {
+				const isDark = theme === 'dark';
+				document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+				toggle.setAttribute('aria-pressed', String(isDark));
+				toggle.textContent = isDark ? 'Light mode' : 'Dark mode';
+			};
+
+			let savedTheme = 'light';
+			try {
+				savedTheme = localStorage.getItem(storageKey) === 'dark' ? 'dark' : 'light';
+			} catch {
+				savedTheme = 'light';
+			}
+
+			applyTheme(savedTheme);
+			toggle.addEventListener('click', () => {
+				const nextTheme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+				applyTheme(nextTheme);
+				try {
+					localStorage.setItem(storageKey, nextTheme);
+				} catch {
+					// Ignore storage failures; the in-page toggle still works.
+				}
+			});
+		})();
+	</script>
 </body>
 </html>
