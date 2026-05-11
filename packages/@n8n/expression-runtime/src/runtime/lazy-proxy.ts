@@ -219,6 +219,72 @@ export function createDeepLazyProxy(
 				return undefined;
 			}
 
+			// Array hot path — kept tight because Array.prototype.map / .filter
+			// trigger this trap once per element. Numeric-index access skips
+			// toString/valueOf checks and inlines element materialization to
+			// avoid per-iteration String() allocations and function-call frames.
+			if (isArray) {
+				const idx = +prop;
+				if (
+					idx >= 0 &&
+					idx < arrayLength &&
+					Number.isInteger(idx) &&
+					// Canonical-form guard: rejects '00', '1.0', '1e2', leading whitespace.
+					// `prop === String(idx)` is the only path that runs String(idx);
+					// after this point we use `prop` directly as the canonical index.
+					prop === String(idx)
+				) {
+					if (prop in targetObj) return targetObj[prop];
+					const element = getArrayElement.applySync(null, [basePath, idx], {
+						arguments: { copy: true },
+						result: { copy: true },
+					});
+					if (element === undefined || element === null) {
+						targetObj[prop] = element;
+						return element;
+					}
+					throwIfErrorSentinel(element);
+					if (typeof element === 'object') {
+						const elementPath = [...basePath, prop];
+						const e = element as {
+							__isFunction?: unknown;
+							__isArray?: unknown;
+							__isObject?: unknown;
+						};
+						if (e.__isFunction) {
+							targetObj[prop] = function (...args: any[]) {
+								const result = callFunctionAtPath.applySync(null, [elementPath, ...args], {
+									arguments: { copy: true },
+									result: { copy: true },
+								});
+								throwIfErrorSentinel(result);
+								return result;
+							};
+							return targetObj[prop];
+						}
+						if (isArrayMetadata(element)) {
+							targetObj[prop] = createDeepLazyProxy(
+								elementPath,
+								{ kind: 'array', length: element.__length },
+								callbacks,
+							);
+							return targetObj[prop];
+						}
+						if (isObjectMetadata(element)) {
+							targetObj[prop] = createDeepLazyProxy(
+								elementPath,
+								{ kind: 'object', keys: element.__keys },
+								callbacks,
+							);
+							return targetObj[prop];
+						}
+					}
+					targetObj[prop] = element;
+					return element;
+				}
+				if (prop === 'length') return arrayLength;
+			}
+
 			// Handle common Object.prototype methods within isolate
 			// Don't fetch from parent to avoid native function transfer issues
 			if (prop === 'toString') {
@@ -232,27 +298,15 @@ export function createDeepLazyProxy(
 				};
 			}
 
-			// Array length is known at construction — no bridge call needed
-			if (isArray && prop === 'length') {
-				return arrayLength;
-			}
-
 			// Check cache - if already fetched, return cached value
 			if (prop in targetObj) {
 				return targetObj[prop];
 			}
 
-			if (isArray) {
-				const idx = isInArrayBounds(prop);
-				if (idx === undefined) return undefined;
-				const elementPath = [...basePath, String(idx)];
-				const element = getArrayElement.applySync(null, [basePath, idx], {
-					arguments: { copy: true },
-					result: { copy: true },
-				});
-				targetObj[prop] = materializeChild(elementPath, element);
-				return targetObj[prop];
-			}
+			// Array proxies don't host-fetch for non-numeric props — return undefined
+			// so array methods (.map, .filter) inherited from Array.prototype still
+			// work via `prop in targetObj` above, but unknown props don't roundtrip.
+			if (isArray) return undefined;
 
 			// Build path for this property
 			const path = [...basePath, prop];
@@ -277,7 +331,10 @@ export function createDeepLazyProxy(
 			if (isArray) {
 				if (prop === 'length') return true;
 				if (prop in targetObj) return true;
-				return isInArrayBounds(prop) !== undefined;
+				// Cheap numeric bounds check matches Array.prototype.map's
+				// canonical-string access pattern; full canonical guard runs in `get`.
+				const idx = +prop;
+				return idx === idx && idx >= 0 && idx < arrayLength;
 			}
 
 			// Check cache first
