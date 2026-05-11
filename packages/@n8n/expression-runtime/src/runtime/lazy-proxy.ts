@@ -106,6 +106,14 @@ interface ProxyCallbacks {
 }
 
 /**
+ * Shared options object for every `applySync` call across the isolate boundary.
+ * Hoisted to module scope so the object literal isn't allocated per trap call —
+ * `Array.prototype.map` over a 10k-item array can fire 20k+ proxy traps, and
+ * each one would otherwise build a fresh nested object literal.
+ */
+const IVM_CALL_OPTS = { arguments: { copy: true }, result: { copy: true } };
+
+/**
  * Tagged-union shape descriptor for a deep lazy proxy.
  *
  * - `object` proxies wrap a plain object target. `keys` is optional —
@@ -123,10 +131,7 @@ export type ProxyMeta = { kind: 'object'; keys?: string[] } | { kind: 'array'; l
 function makeFunctionWrapper(path: string[], callbacks: ProxyCallbacks) {
 	const { callFunctionAtPath } = callbacks;
 	return function (...args: any[]) {
-		const result = callFunctionAtPath.applySync(null, [path, ...args], {
-			arguments: { copy: true },
-			result: { copy: true },
-		});
+		const result = callFunctionAtPath.applySync(null, [path, ...args], IVM_CALL_OPTS);
 		throwIfErrorSentinel(result);
 		return result;
 	};
@@ -173,10 +178,7 @@ export function createObjectProxy(
 	function resolveKeys(): string[] {
 		if (knownKeys) return knownKeys;
 		if (fetchedKeys) return fetchedKeys;
-		const value = getValueAtPath.applySync(null, [basePath], {
-			arguments: { copy: true },
-			result: { copy: true },
-		});
+		const value = getValueAtPath.applySync(null, [basePath], IVM_CALL_OPTS);
 		throwIfErrorSentinel(value);
 		if (isObjectMetadata(value)) {
 			fetchedKeys = value.__keys;
@@ -216,10 +218,7 @@ export function createObjectProxy(
 			if (prop in targetObj) return targetObj[prop];
 
 			const path = [...basePath, prop];
-			const value = getValueAtPath.applySync(null, [path], {
-				arguments: { copy: true },
-				result: { copy: true },
-			});
+			const value = getValueAtPath.applySync(null, [path], IVM_CALL_OPTS);
 
 			targetObj[prop] = materializeChild(path, value, callbacks);
 			return targetObj[prop];
@@ -229,10 +228,7 @@ export function createObjectProxy(
 			if (prop in targetObj) return true;
 
 			const path = [...basePath, prop];
-			const value = getValueAtPath.applySync(null, [path], {
-				arguments: { copy: true },
-				result: { copy: true },
-			});
+			const value = getValueAtPath.applySync(null, [path], IVM_CALL_OPTS);
 			throwIfErrorSentinel(value);
 			return value !== undefined;
 		},
@@ -296,13 +292,31 @@ export function createArrayProxy(
 			if (idx >= 0 && idx < length && Number.isInteger(idx) && String(idx) === prop) {
 				const cached = targetObj[idx];
 				if (cached !== undefined) return cached;
-				const elementPath = [...basePath, prop];
-				const element = getArrayElement.applySync(null, [basePath, idx], {
-					arguments: { copy: true },
-					result: { copy: true },
-				});
-				targetObj[idx] = materializeChild(elementPath, element, callbacks);
-				return targetObj[idx];
+				const element = getArrayElement.applySync(null, [basePath, idx], IVM_CALL_OPTS);
+				// Build the child path only when we need it (proxy or function wrapper) —
+				// avoids 10k throwaway array allocations during a primitive map().
+				if (element === undefined || element === null) {
+					targetObj[idx] = element;
+					return element;
+				}
+				throwIfErrorSentinel(element);
+				if (typeof element === 'object') {
+					const elementPath = [...basePath, prop];
+					if (isObjectMetadata(element)) {
+						targetObj[idx] = createObjectProxy(elementPath, element.__keys, callbacks);
+						return targetObj[idx];
+					}
+					if (isArrayMetadata(element)) {
+						targetObj[idx] = createArrayProxy(elementPath, element.__length, callbacks);
+						return targetObj[idx];
+					}
+					if (isFunctionMetadata(element)) {
+						targetObj[idx] = makeFunctionWrapper(elementPath, callbacks);
+						return targetObj[idx];
+					}
+				}
+				targetObj[idx] = element;
+				return element;
 			}
 
 			if (prop === 'length') return length;
