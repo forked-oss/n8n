@@ -99,11 +99,16 @@ export async function gradeTaskCompleted(
 		cache: true,
 	});
 
-	const userMessage = HUMAN_TEMPLATE.replace('{category}', scenarioCategory)
-		.replace('{userPrompt}', userPrompt)
-		.replace('{criteria}', grader.criteria ?? '(none — judge against the user request alone)')
-		.replace('{finalText}', trace.finalText.slice(0, MAX_FINAL_TEXT_CHARS))
-		.replace('{toolCallSummary}', summarizeToolCalls(trace));
+	const values: Record<string, string> = {
+		category: scenarioCategory,
+		userPrompt,
+		criteria: grader.criteria ?? '(none — judge against the user request alone)',
+		finalText: trace.finalText.slice(0, MAX_FINAL_TEXT_CHARS),
+		toolCallSummary: summarizeToolCalls(trace),
+	};
+	const userMessage = HUMAN_TEMPLATE.replace(/\{(\w+)\}/g, (match, key: string) =>
+		Object.prototype.hasOwnProperty.call(values, key) ? values[key] : match,
+	);
 
 	let timeoutId: ReturnType<typeof setTimeout>;
 	try {

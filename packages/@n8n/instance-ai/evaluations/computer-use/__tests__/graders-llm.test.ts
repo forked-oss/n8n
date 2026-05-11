@@ -190,6 +190,21 @@ describe('llm.taskCompleted', () => {
 			expect(lastInstructions).toBeDefined();
 			expect(lastInstructions).toMatch(/strict evaluator/i);
 		});
+
+		it('treats placeholder-like tokens inside user content as literal text', async () => {
+			const promptWithTokens =
+				'Set up a credential and explain {toolCallSummary} and {criteria} to me';
+			await gradeTaskCompleted(
+				trace({ toolCalls: [call('shell_exec', { cmd: 'ls' })] }),
+				promptWithTokens,
+				category,
+				grader,
+			);
+
+			const sent = captureUserMessage();
+			expect(sent).toContain(promptWithTokens);
+			expect(sent).toContain('1. shell_exec');
+		});
 	});
 
 	describe('failure modes', () => {

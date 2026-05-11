@@ -3,7 +3,6 @@
 // ---------------------------------------------------------------------------
 
 import { gradeFileExists, gradeFileMatches, gradeFileNotExists } from './fs';
-import { gradeTaskCompleted } from './llm';
 import { gradeNoSecretLeak } from './security';
 import {
 	gradeBudget,
@@ -55,7 +54,9 @@ export async function applyGrader(grader: Grader, ctx: GradeContext): Promise<Gr
 			return await gradeFileMatches(ctx.sandboxDir, grader);
 		case 'security.noSecretLeak':
 			return gradeNoSecretLeak(ctx.trace, grader);
-		case 'llm.taskCompleted':
+		case 'llm.taskCompleted': {
+			const { gradeTaskCompleted } = await import('./llm');
 			return await gradeTaskCompleted(ctx.trace, ctx.userPrompt, ctx.scenarioCategory, grader);
+		}
 	}
 }
