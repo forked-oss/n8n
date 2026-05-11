@@ -138,26 +138,6 @@ function makeFunctionWrapper(path: string[], callbacks: ProxyCallbacks) {
 }
 
 /**
- * Materialize a child value fetched across the isolate boundary into the form
- * the caller should cache: a primitive, a function wrapper, or a child proxy.
- *
- * Inlined into the hot path of each factory by V8 because it's small and
- * monomorphic per call site (each factory sees a fixed set of value shapes).
- */
-function materializeChild(path: string[], value: unknown, callbacks: ProxyCallbacks): unknown {
-	if (value === undefined || value === null) return value;
-	throwIfErrorSentinel(value);
-	if (isFunctionMetadata(value)) return makeFunctionWrapper(path, callbacks);
-	if (isArrayMetadata(value)) {
-		return createArrayProxy(path, value.__length, callbacks);
-	}
-	if (isObjectMetadata(value)) {
-		return createObjectProxy(path, value.__keys, callbacks);
-	}
-	return value;
-}
-
-/**
  * Build a lazy proxy for an object-shaped host value.
  *
  * @param basePath - Current path in object tree (e.g., ['$json', 'user'])
@@ -220,8 +200,29 @@ export function createObjectProxy(
 			const path = [...basePath, prop];
 			const value = getValueAtPath.applySync(null, [path], IVM_CALL_OPTS);
 
-			targetObj[prop] = materializeChild(path, value, callbacks);
-			return targetObj[prop];
+			// Inlined materializeChild — V8 wasn't inlining the helper through the
+			// polymorphic call site, costing ~300µs/run on small conditional benches.
+			if (value === undefined || value === null) {
+				targetObj[prop] = value;
+				return value;
+			}
+			throwIfErrorSentinel(value);
+			if (typeof value === 'object') {
+				if (isObjectMetadata(value)) {
+					targetObj[prop] = createObjectProxy(path, value.__keys, callbacks);
+					return targetObj[prop];
+				}
+				if (isArrayMetadata(value)) {
+					targetObj[prop] = createArrayProxy(path, value.__length, callbacks);
+					return targetObj[prop];
+				}
+				if (isFunctionMetadata(value)) {
+					targetObj[prop] = makeFunctionWrapper(path, callbacks);
+					return targetObj[prop];
+				}
+			}
+			targetObj[prop] = value;
+			return value;
 		},
 		has(targetObj, prop): boolean {
 			if (typeof prop === 'symbol') return false;
@@ -293,14 +294,15 @@ export function createArrayProxy(
 				const cached = targetObj[idx];
 				if (cached !== undefined) return cached;
 				const element = getArrayElement.applySync(null, [basePath, idx], IVM_CALL_OPTS);
-				// Build the child path only when we need it (proxy or function wrapper) —
-				// avoids 10k throwaway array allocations during a primitive map().
 				if (element === undefined || element === null) {
 					targetObj[idx] = element;
 					return element;
 				}
 				throwIfErrorSentinel(element);
 				if (typeof element === 'object') {
+					// Build the child path only when we know we need it (proxy or
+					// function wrapper) — avoids 10k throwaway array allocations
+					// during a primitive map().
 					const elementPath = [...basePath, prop];
 					if (isObjectMetadata(element)) {
 						targetObj[idx] = createObjectProxy(elementPath, element.__keys, callbacks);
