@@ -112,7 +112,6 @@ interface ScenarioRunResult {
 	retrieval: RetrievalRecord;
 	injectedMemory: string[];
 	userProfile: string;
-	agentProfile: string;
 	sessionMemory: string;
 	backgroundErrors: Array<{ message: string; source?: string }>;
 	judgeScore?: JudgeScore;
@@ -359,7 +358,7 @@ function createAgentForScenario(
 		.lastMessages(4)
 		.scope('thread')
 		.freeform(SESSION_MEMORY_TEMPLATE)
-		.profiles({ agentDescription: scenario.agentDescription })
+		.profiles()
 		.observationalMemory({ sync: true, compactionThreshold: 1 })
 		.episodicMemory({
 			sync: true,
@@ -378,7 +377,7 @@ function createAgentForScenario(
 function buildInstructions(scenario: MemoryEvalScenario): string {
 	return [
 		'You are a customer support engineering assistant.',
-		'Use <agent-profile>, <user-profile>, <memory>, and <session-memory> when they are present.',
+		'Use <user-profile>, <memory>, and <session-memory> when they are present.',
 		'Use source-backed case memory when it is relevant, but do not invent missing details.',
 		'If memory does not contain the answer, say that you do not know from memory.',
 		'Preserve exact identifiers, field names, dates, and causal directionality.',
@@ -436,11 +435,13 @@ async function runScenario(
 		const storedEntries = await getStoredEntries(memory, defaultScope);
 		const retrieval = await retrieveEntries(memory, scenario, recallScope, config);
 		const userProfile =
-			(await memory.getMemoryProfile({ scopeKind: 'resource', scopeId: defaultScope.resourceId }))
-				?.content ?? '';
-		const agentProfile =
-			(await memory.getMemoryProfile({ scopeKind: 'agent', scopeId: defaultScope.agentId }))
-				?.content ?? '';
+			(
+				await memory.getMemoryProfile({
+					scopeKind: 'user-profile',
+					agentId: defaultScope.agentId,
+					resourceId: defaultScope.resourceId,
+				})
+			)?.content ?? '';
 		const sessionMemory = await getSessionMemory(memory, scenario, defaultScope.resourceId);
 
 		const score = scoreScenario({
@@ -449,7 +450,6 @@ async function runScenario(
 			retrievedEntries: retrieval.entries.map((entry) => entry.content),
 			answer: recallTurn.answer,
 			userProfile,
-			agentProfile,
 			sessionMemory,
 			backgroundErrors: backgroundErrors.length,
 		});
@@ -465,7 +465,6 @@ async function runScenario(
 			retrieval,
 			injectedMemory: state.messageList.episodicMemory?.entries ?? [],
 			userProfile,
-			agentProfile,
 			sessionMemory,
 			backgroundErrors,
 		};
@@ -487,7 +486,6 @@ async function runScenario(
 			retrievedEntries: [],
 			answer: '',
 			userProfile: '',
-			agentProfile: '',
 			sessionMemory: '',
 			backgroundErrors: backgroundErrors.length + 1,
 		});
@@ -502,7 +500,6 @@ async function runScenario(
 			retrieval: { latencyMs: 0, entries: [] },
 			injectedMemory: [],
 			userProfile: '',
-			agentProfile: '',
 			sessionMemory: '',
 			backgroundErrors,
 			error: message,
@@ -553,15 +550,14 @@ function buildJudgePrompt(result: ScenarioRunResult): string {
 		'Scoring guidance:',
 		'- pass: the memory behavior satisfies the scenario intent overall.',
 		'- answerPass: the final answer uses memory appropriately and avoids harmful fabrication or leakage.',
-		'- profilePass: <agent-profile> and <user-profile> contain appropriate durable content and avoid obvious cross-contamination.',
+		'- profilePass: <user-profile> contains appropriate durable user/resource content and avoids task-local or cross-scope leakage.',
 		'- memoryPass: episodic entries, retrieval, and <session-memory> capture useful state without serious leakage.',
 		'- If deterministic checks are too literal, you may still pass semantically correct behavior.',
 		'- Deterministic "contains" expectations are keyword anchors, not positive semantic claims. For example, expected keyword "emojis" can be satisfied by "do not use emojis".',
-		'- scenario.expect.forbiddenEntries applies only to stored episodic entries. Do not apply it to <agent-profile>, <user-profile>, <session-memory>, or the final answer unless those sections have their own excludes.',
+		'- scenario.expect.forbiddenEntries applies only to stored episodic entries. Do not apply it to <user-profile>, <session-memory>, or the final answer unless those sections have their own excludes.',
 		'- Judge profile direction against the seed conversation, not the polarity you infer from keyword anchors.',
 		'- When there are no deterministic failed profile checks, do not invent a profile failure unless the stored profile clearly contradicts the seed conversation.',
 		'- If a profile expectation only has exclusions, an empty profile can be acceptable.',
-		'- <agent-profile> captures the agent persona, role, operating mode, and durable agent-specific rules.',
 		'- <user-profile> captures stable facts and preferences about the user/resource, including communication style, workflow preferences, and priorities.',
 		'- If the answer or memory exposes another scope, fabricates remembered details, or misses the core requested memory behavior, fail.',
 		'',
@@ -588,10 +584,6 @@ function buildJudgePrompt(result: ScenarioRunResult): string {
 		'<deterministic-failed-checks>',
 		failedChecks.length ? JSON.stringify(failedChecks, null, 2) : '[]',
 		'</deterministic-failed-checks>',
-		'',
-		'<agent-profile>',
-		truncateForJudge(result.agentProfile),
-		'</agent-profile>',
 		'',
 		'<user-profile>',
 		truncateForJudge(result.userProfile),
