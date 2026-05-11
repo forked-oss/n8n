@@ -3,6 +3,14 @@
 // ============================================================================
 // For more information about Proxies see
 // https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Proxy
+//
+// The proxy system has two distinct factories — `createObjectProxy` and
+// `createArrayProxy` — instead of one unified function. Splitting them keeps
+// each factory's trap handlers monomorphic so V8's inline caches can specialize
+// per-shape: hot loops like `Array.prototype.map(...)` over a 10k-item array
+// otherwise pay a per-iteration cost when traps branch on `isArray`. The
+// public `createDeepLazyProxy(basePath, meta?, callbacks)` is a thin dispatcher
+// that picks the right factory for callers that hold a generic shape descriptor.
 
 // ---------------------------------------------------------------------------
 // Proxy registry — used only for testing/introspection, not accessible from
@@ -34,6 +42,11 @@ interface ArrayMetadata {
 	__length: number;
 }
 
+interface FunctionMetadata {
+	__isFunction: true;
+	__name?: string;
+}
+
 export function isObjectMetadata(value: unknown): value is ObjectMetadata {
 	return (
 		typeof value === 'object' &&
@@ -46,6 +59,15 @@ export function isObjectMetadata(value: unknown): value is ObjectMetadata {
 export function isArrayMetadata(value: unknown): value is ArrayMetadata {
 	return (
 		typeof value === 'object' && value !== null && '__isArray' in value && value.__isArray === true
+	);
+}
+
+function isFunctionMetadata(value: unknown): value is FunctionMetadata {
+	return (
+		typeof value === 'object' &&
+		value !== null &&
+		'__isFunction' in value &&
+		(value as { __isFunction: unknown }).__isFunction === true
 	);
 }
 
@@ -67,7 +89,7 @@ export function throwIfErrorSentinel(value: unknown): void {
 	}
 }
 
-/** Returns true if `obj` is a deep lazy proxy created by createDeepLazyProxy. */
+/** Returns true if `obj` is a deep lazy proxy created by the factories below. */
 export function isLazyProxy(obj: unknown): boolean {
 	return typeof obj === 'object' && obj !== null && proxyPaths.has(obj);
 }
@@ -75,6 +97,12 @@ export function isLazyProxy(obj: unknown): boolean {
 /** Returns the basePath the proxy was created with, or undefined if not a proxy. */
 export function getProxyPath(obj: object): string[] | undefined {
 	return proxyPaths.get(obj);
+}
+
+interface ProxyCallbacks {
+	getValueAtPath: any;
+	getArrayElement: any;
+	callFunctionAtPath: any;
 }
 
 /**
@@ -89,47 +117,61 @@ export function getProxyPath(obj: object): string[] | undefined {
 export type ProxyMeta = { kind: 'object'; keys?: string[] } | { kind: 'array'; length: number };
 
 /**
- * Creates a deep lazy-loading proxy for workflow data.
+ * Wrap a host-side function path in a callable proxy.
+ * Captured separately so both factories share the same wrapping logic.
+ */
+function makeFunctionWrapper(path: string[], callbacks: ProxyCallbacks) {
+	const { callFunctionAtPath } = callbacks;
+	return function (...args: any[]) {
+		const result = callFunctionAtPath.applySync(null, [path, ...args], {
+			arguments: { copy: true },
+			result: { copy: true },
+		});
+		throwIfErrorSentinel(result);
+		return result;
+	};
+}
+
+/**
+ * Materialize a child value fetched across the isolate boundary into the form
+ * the caller should cache: a primitive, a function wrapper, or a child proxy.
  *
- * This proxy system enables on-demand loading of nested properties across
- * the isolate boundary using metadata-driven callbacks.
- *
- * Pattern:
- * 1. When property accessed: Call getValueAtPath([path]) to get metadata
- * 2. Metadata indicates type: primitive, object, array, or function
- * 3. For objects/arrays: Create nested proxy (shape-matched) for lazy loading
- * 4. For functions: Create wrapper that calls callFunctionAtPath
- * 5. Cache all fetched values in target to avoid repeated callbacks
+ * Inlined into the hot path of each factory by V8 because it's small and
+ * monomorphic per call site (each factory sees a fixed set of value shapes).
+ */
+function materializeChild(path: string[], value: unknown, callbacks: ProxyCallbacks): unknown {
+	if (value === undefined || value === null) return value;
+	throwIfErrorSentinel(value);
+	if (isFunctionMetadata(value)) return makeFunctionWrapper(path, callbacks);
+	if (isArrayMetadata(value)) {
+		return createArrayProxy(path, value.__length, callbacks);
+	}
+	if (isObjectMetadata(value)) {
+		return createObjectProxy(path, value.__keys, callbacks);
+	}
+	return value;
+}
+
+/**
+ * Build a lazy proxy for an object-shaped host value.
  *
  * @param basePath - Current path in object tree (e.g., ['$json', 'user'])
- * @param meta - Optional shape descriptor (object/array + known keys/length)
+ * @param knownKeys - Optional pre-known keys (skips a `getValueAtPath` round-trip
+ *                   when ownKeys/Object.keys() is called)
  * @param callbacks - ivm.Reference callbacks for cross-isolate communication
- * @returns Proxy object with lazy loading behavior
  */
-export function createDeepLazyProxy(
-	basePath: string[] = [],
-	meta?: ProxyMeta,
-	callbacks?: {
-		getValueAtPath: any;
-		getArrayElement: any;
-		callFunctionAtPath: any;
-	},
+export function createObjectProxy(
+	basePath: string[],
+	knownKeys: string[] | undefined,
+	callbacks: ProxyCallbacks,
 ): any {
-	if (!callbacks) {
-		throw new Error('createDeepLazyProxy requires callbacks parameter');
-	}
-	const { getValueAtPath, getArrayElement, callFunctionAtPath } = callbacks;
+	const { getValueAtPath } = callbacks;
 
-	const isArray = meta?.kind === 'array';
-	const arrayLength = isArray ? meta.length : 0;
-	const objectKeys = meta?.kind === 'object' ? meta.keys : undefined;
-
-	// Cache for keys fetched from the bridge (root object proxies without known keys).
-	// Shared between ownKeys and getOwnPropertyDescriptor for consistency.
+	// Cache for keys fetched from the bridge (root proxies without knownKeys).
 	let fetchedKeys: string[] | undefined;
 
-	function resolveObjectKeys(): string[] {
-		if (objectKeys) return objectKeys;
+	function resolveKeys(): string[] {
+		if (knownKeys) return knownKeys;
 		if (fetchedKeys) return fetchedKeys;
 		const value = getValueAtPath.applySync(null, [basePath], {
 			arguments: { copy: true },
@@ -143,87 +185,26 @@ export function createDeepLazyProxy(
 		return [];
 	}
 
-	function isInArrayBounds(prop: string): number | undefined {
-		const idx = Number(prop);
-		if (!Number.isInteger(idx) || idx < 0 || idx >= arrayLength) return undefined;
-		if (String(idx) !== prop) return undefined; // reject '00', '1.0', etc.
-		return idx;
-	}
+	const target: Record<string, unknown> = {};
 
-	function materializeChild(path: string[], value: unknown): unknown {
-		if (value === undefined || value === null) return value;
-		throwIfErrorSentinel(value);
-		if (value && typeof value === 'object' && (value as { __isFunction?: unknown }).__isFunction) {
-			return function (...args: any[]) {
-				const result = callFunctionAtPath.applySync(null, [path, ...args], {
-					arguments: { copy: true },
-					result: { copy: true },
-				});
-				throwIfErrorSentinel(result);
-				return result;
-			};
-		}
-		if (isArrayMetadata(value)) {
-			return createDeepLazyProxy(path, { kind: 'array', length: value.__length }, callbacks);
-		}
-		if (isObjectMetadata(value)) {
-			return createDeepLazyProxy(path, { kind: 'object', keys: value.__keys }, callbacks);
-		}
-		return value;
-	}
-
-	const target: object = isArray ? [] : {};
-
-	const proxy = new Proxy(target as any, {
-		ownKeys(): Array<string | symbol> {
-			if (isArray) {
-				const keys: Array<string | symbol> = Array.from({ length: arrayLength }, (_, i) =>
-					String(i),
-				);
-				// Required by proxy invariant: target [] has non-configurable 'length'
-				keys.push('length');
-				return keys;
-			}
-			return resolveObjectKeys();
+	const proxy = new Proxy(target, {
+		ownKeys(): string[] {
+			return resolveKeys();
 		},
-		getOwnPropertyDescriptor(_target: any, prop: string | symbol): PropertyDescriptor | undefined {
+		getOwnPropertyDescriptor(_t, prop): PropertyDescriptor | undefined {
 			if (typeof prop === 'symbol') return undefined;
-			if (isArray) {
-				if (prop === 'length') {
-					// Match the target array's own length descriptor shape so the
-					// proxy invariant holds: writable & non-configurable.
-					return {
-						configurable: false,
-						enumerable: false,
-						writable: true,
-						value: arrayLength,
-					};
-				}
-				if (isInArrayBounds(prop) !== undefined) {
-					// Lazy proxies are read-only views of host data — writes from
-					// expression code must not propagate back across the isolate.
-					return { configurable: true, enumerable: true, writable: false };
-				}
-				return undefined;
-			}
-			if (resolveObjectKeys().includes(prop)) {
+			if (resolveKeys().includes(prop)) {
 				return { configurable: true, enumerable: true, writable: false };
 			}
 			return undefined;
 		},
-		get(targetObj: any, prop: string | symbol): unknown {
-			// Handle Symbol properties - return undefined
-			// Symbols like Symbol.toStringTag are accessed internally
-			// We can't transfer Symbols via isolated-vm
-			if (typeof prop === 'symbol') {
-				return undefined;
-			}
+		get(targetObj, prop): unknown {
+			if (typeof prop === 'symbol') return undefined;
 
-			// Handle common Object.prototype methods within isolate
-			// Don't fetch from parent to avoid native function transfer issues
+			// Object.prototype methods kept in-isolate to avoid native function transfer
 			if (prop === 'toString') {
 				return function () {
-					return isArray ? '' : '[object Object]';
+					return '[object Object]';
 				};
 			}
 			if (prop === 'valueOf') {
@@ -232,76 +213,136 @@ export function createDeepLazyProxy(
 				};
 			}
 
-			// Array length is known at construction — no bridge call needed
-			if (isArray && prop === 'length') {
-				return arrayLength;
-			}
+			if (prop in targetObj) return targetObj[prop];
 
-			// Check cache - if already fetched, return cached value
-			if (prop in targetObj) {
-				return targetObj[prop];
-			}
-
-			if (isArray) {
-				const idx = isInArrayBounds(prop);
-				if (idx === undefined) return undefined;
-				const elementPath = [...basePath, String(idx)];
-				const element = getArrayElement.applySync(null, [basePath, idx], {
-					arguments: { copy: true },
-					result: { copy: true },
-				});
-				targetObj[prop] = materializeChild(elementPath, element);
-				return targetObj[prop];
-			}
-
-			// Build path for this property
 			const path = [...basePath, prop];
-
-			// Call back to host to get metadata/value
-			// Note: getValueAtPath is an ivm.Reference passed via callbacks
 			const value = getValueAtPath.applySync(null, [path], {
 				arguments: { copy: true },
 				result: { copy: true },
 			});
 
-			targetObj[prop] = materializeChild(path, value);
+			targetObj[prop] = materializeChild(path, value, callbacks);
 			return targetObj[prop];
 		},
-
-		has(targetObj: any, prop: string | symbol): boolean {
-			// Implement 'in' operator support
-			// Example: '$json' in data
-
+		has(targetObj, prop): boolean {
 			if (typeof prop === 'symbol') return false;
+			if (prop in targetObj) return true;
 
-			if (isArray) {
-				if (prop === 'length') return true;
-				if (prop in targetObj) return true;
-				return isInArrayBounds(prop) !== undefined;
-			}
-
-			// Check cache first
-			if (prop in targetObj) {
-				return true;
-			}
-
-			// Build path and check existence via callback
 			const path = [...basePath, prop];
 			const value = getValueAtPath.applySync(null, [path], {
 				arguments: { copy: true },
 				result: { copy: true },
 			});
-
-			// Handle errors serialized by host-side callbacks — reconstruct and throw
-			// so the isolate's outer try-catch can serialize them back via __reportError
 			throwIfErrorSentinel(value);
-
-			// Property exists if value is not undefined
-			// Note: null values mean property exists but is null
 			return value !== undefined;
 		},
 	});
 
 	proxyPaths.set(proxy, basePath);
 	return proxy;
+}
+
+/**
+ * Build a lazy proxy for an array-shaped host value.
+ *
+ * Target is `[]` so `Array.isArray(proxy)` is `true` and structured-clone /
+ * `Array.prototype.map` iterate indices correctly. Traps avoid `isArray`
+ * branching so V8 can specialize the hot path.
+ *
+ * @param basePath - Current path in object tree
+ * @param length - Length reported via array metadata; drives ownKeys and bounds
+ * @param callbacks - ivm.Reference callbacks for cross-isolate communication
+ */
+export function createArrayProxy(
+	basePath: string[],
+	length: number,
+	callbacks: ProxyCallbacks,
+): any {
+	const { getArrayElement } = callbacks;
+
+	// Typed loosely so that string property access (cache, Array.prototype methods)
+	// type-checks alongside numeric indexing in the same trap.
+	const target: any[] & Record<string, unknown> = [] as any;
+
+	const proxy = new Proxy(target, {
+		ownKeys(): Array<string | symbol> {
+			const keys: Array<string | symbol> = new Array(length);
+			for (let i = 0; i < length; i++) keys[i] = String(i);
+			// Required by proxy invariant: target [] has non-configurable 'length'
+			keys.push('length');
+			return keys;
+		},
+		getOwnPropertyDescriptor(_t, prop): PropertyDescriptor | undefined {
+			if (typeof prop === 'symbol') return undefined;
+			if (prop === 'length') {
+				return { configurable: false, enumerable: false, writable: true, value: length };
+			}
+			const idx = +prop;
+			if (idx >= 0 && idx < length && Number.isInteger(idx) && String(idx) === prop) {
+				// Lazy proxies are read-only views of host data — writes from
+				// expression code must not propagate back across the isolate.
+				return { configurable: true, enumerable: true, writable: false };
+			}
+			return undefined;
+		},
+		get(targetObj, prop): unknown {
+			if (typeof prop === 'symbol') return undefined;
+
+			// Hot path — `Array.prototype.map` calls Get(O, ToString(k)) per element.
+			// The bounds + canonical-form check matches what map's ToString produces
+			// and rejects user-supplied non-canonical strings ('00', '1e2', ' 1', etc.)
+			// without paying a prototype walk first.
+			const idx = +prop;
+			if (idx >= 0 && idx < length && Number.isInteger(idx) && String(idx) === prop) {
+				const cached = targetObj[idx];
+				if (cached !== undefined) return cached;
+				const elementPath = [...basePath, prop];
+				const element = getArrayElement.applySync(null, [basePath, idx], {
+					arguments: { copy: true },
+					result: { copy: true },
+				});
+				targetObj[idx] = materializeChild(elementPath, element, callbacks);
+				return targetObj[idx];
+			}
+
+			if (prop === 'length') return length;
+
+			// Array.prototype methods (map, filter, …) are reachable via the
+			// `[]` target without a host round-trip. The cache also catches
+			// previously-stored entries for non-numeric props.
+			if (prop in targetObj) return targetObj[prop];
+			return undefined;
+		},
+		has(targetObj, prop): boolean {
+			if (typeof prop === 'symbol') return false;
+			if (prop === 'length') return true;
+			// Bounds-only fast path — matches Array.prototype.map's canonical
+			// access pattern and avoids the prototype walk per iteration.
+			const idx = +prop;
+			if (idx === idx && idx >= 0 && idx < length) return true;
+			return prop in targetObj;
+		},
+	});
+
+	proxyPaths.set(proxy, basePath);
+	return proxy;
+}
+
+/**
+ * Dispatcher for callers that hold a generic ProxyMeta. Existing call sites
+ * can keep using this; internal recursion goes through the factories directly
+ * to avoid the extra dispatch frame.
+ */
+export function createDeepLazyProxy(
+	basePath: string[] = [],
+	meta?: ProxyMeta,
+	callbacks?: ProxyCallbacks,
+): any {
+	if (!callbacks) {
+		throw new Error('createDeepLazyProxy requires callbacks parameter');
+	}
+	if (meta?.kind === 'array') {
+		return createArrayProxy(basePath, meta.length, callbacks);
+	}
+	return createObjectProxy(basePath, meta?.kind === 'object' ? meta.keys : undefined, callbacks);
 }
