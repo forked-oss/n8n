@@ -5,20 +5,8 @@ import {
 	getDefaultOrderedColumns,
 	getTestCasesColumns,
 	getTestTableHeaders,
-	isEligibleForEvalsHint,
 } from './evaluation.utils';
 import type { TestCaseExecutionRecord } from './evaluation.api';
-import type { INodeUi } from '@/Interface';
-
-function makeNode(partial: Partial<INodeUi> & { type: string; name: string }): INodeUi {
-	return {
-		id: partial.name,
-		typeVersion: 1,
-		position: [0, 0],
-		parameters: {},
-		...partial,
-	} as INodeUi;
-}
 
 describe('utils', () => {
 	describe('applyCachedSortOrder', () => {
@@ -1205,63 +1193,6 @@ describe('utils', () => {
 
 			expect(result).toHaveLength(1);
 			expect(result[0]?.minWidth).toBe(250); // Should be 250 because second test case has long content
-		});
-	});
-
-	describe('isEligibleForEvalsHint', () => {
-		it('returns false for an empty workflow', () => {
-			expect(isEligibleForEvalsHint([])).toBe(false);
-		});
-
-		it('returns false when no langchain nodes are present', () => {
-			const nodes = [
-				makeNode({ name: 'HTTP', type: 'n8n-nodes-base.httpRequest' }),
-				makeNode({ name: 'Set', type: 'n8n-nodes-base.set' }),
-			];
-			expect(isEligibleForEvalsHint(nodes)).toBe(false);
-		});
-
-		it('returns true for a workflow with a root agent and no eval nodes', () => {
-			const nodes = [
-				makeNode({ name: 'Trigger', type: 'n8n-nodes-base.manualTrigger' }),
-				makeNode({ name: 'Agent', type: '@n8n/n8n-nodes-langchain.agent' }),
-				makeNode({ name: 'OpenAI', type: '@n8n/n8n-nodes-langchain.lmChatOpenAi' }),
-			];
-			expect(isEligibleForEvalsHint(nodes)).toBe(true);
-		});
-
-		it('returns false when an EvaluationTrigger is already present', () => {
-			const nodes = [
-				makeNode({ name: 'EvalTrigger', type: 'n8n-nodes-base.evaluationTrigger' }),
-				makeNode({ name: 'Agent', type: '@n8n/n8n-nodes-langchain.agent' }),
-			];
-			expect(isEligibleForEvalsHint(nodes)).toBe(false);
-		});
-
-		it('returns false when an Evaluation node is already present', () => {
-			const nodes = [
-				makeNode({ name: 'Eval', type: 'n8n-nodes-base.evaluation' }),
-				makeNode({ name: 'Agent', type: '@n8n/n8n-nodes-langchain.agent' }),
-			];
-			expect(isEligibleForEvalsHint(nodes)).toBe(false);
-		});
-
-		it('remains eligible when a root agent reads JSON from another node (production adapter handles it)', () => {
-			const nodes = [
-				makeNode({
-					name: 'Agent',
-					type: '@n8n/n8n-nodes-langchain.agent',
-					parameters: {
-						text: "={{ $('Other').item.json.input }}",
-					},
-				}),
-			];
-			expect(isEligibleForEvalsHint(nodes)).toBe(true);
-		});
-
-		it('is eligible when only sub-langchain nodes exist (any langchain prefix is the gate)', () => {
-			const nodes = [makeNode({ name: 'Model', type: '@n8n/n8n-nodes-langchain.lmChatOpenAi' })];
-			expect(isEligibleForEvalsHint(nodes)).toBe(true);
 		});
 	});
 });
