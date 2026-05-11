@@ -52,7 +52,7 @@ describe('UpdateWorkflowDto', () => {
 			{
 				name: 'update nodeGroups',
 				request: {
-					nodeGroups: [{ id: 'group1', name: 'Data Fetching', nodeIds: ['node1', 'node2'] }],
+					nodeGroups: [{ id: 'group1', name: 'Data Fetching', nodeNames: ['node1', 'node2'] }],
 				},
 			},
 			{
@@ -139,33 +139,33 @@ describe('UpdateWorkflowDto', () => {
 			},
 			{
 				name: 'nodeGroups with missing id',
-				request: { nodeGroups: [{ name: 'Group', nodeIds: [] }] },
+				request: { nodeGroups: [{ name: 'Group', nodeNames: [] }] },
 				expectedErrorPath: ['nodeGroups', 0, 'id'],
 			},
 			{
 				name: 'nodeGroups with missing name',
-				request: { nodeGroups: [{ id: 'g1', nodeIds: [] }] },
+				request: { nodeGroups: [{ id: 'g1', nodeNames: [] }] },
 				expectedErrorPath: ['nodeGroups', 0, 'name'],
 			},
 			{
-				name: 'nodeGroups with missing nodeIds',
+				name: 'nodeGroups with missing nodeNames',
 				request: { nodeGroups: [{ id: 'g1', name: 'Group' }] },
-				expectedErrorPath: ['nodeGroups', 0, 'nodeIds'],
+				expectedErrorPath: ['nodeGroups', 0, 'nodeNames'],
 			},
 			{
 				name: 'nodeGroups with empty id',
-				request: { nodeGroups: [{ id: '', name: 'Group', nodeIds: [] }] },
+				request: { nodeGroups: [{ id: '', name: 'Group', nodeNames: [] }] },
 				expectedErrorPath: ['nodeGroups', 0, 'id'],
 			},
 			{
 				name: 'nodeGroups with empty name',
-				request: { nodeGroups: [{ id: 'g1', name: '', nodeIds: [] }] },
+				request: { nodeGroups: [{ id: 'g1', name: '', nodeNames: [] }] },
 				expectedErrorPath: ['nodeGroups', 0, 'name'],
 			},
 			{
-				name: 'nodeGroups with empty nodeId string',
-				request: { nodeGroups: [{ id: 'g1', name: 'Group', nodeIds: [''] }] },
-				expectedErrorPath: ['nodeGroups', 0, 'nodeIds', 0],
+				name: 'nodeGroups with empty nodeName string',
+				request: { nodeGroups: [{ id: 'g1', name: 'Group', nodeNames: [''] }] },
+				expectedErrorPath: ['nodeGroups', 0, 'nodeNames', 0],
 			},
 		])('should fail validation for $name', ({ request, expectedErrorPath }) => {
 			const result = UpdateWorkflowDto.safeParse(request);

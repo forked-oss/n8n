@@ -126,21 +126,19 @@ export function resolveNodeWebhookIds(workflow: IWorkflowBase, nodeTypes: INodeT
 }
 
 /**
- * Validates that all nodeIds in nodeGroups reference existing node IDs.
- * Note for frontend: Must be called after `addNodeIds` since nodes created via the API
- * may not have IDs until that step assigns them.
+ * Validates that all nodeNames in nodeGroups reference existing node names.
  */
 export function validateWorkflowNodeGroups(workflow: Pick<IWorkflowBase, 'nodes' | 'nodeGroups'>) {
 	const { nodeGroups, nodes } = workflow;
 	if (!nodeGroups || nodeGroups.length === 0) return;
 
-	const nodeIds = new Set(nodes.map((n) => n.id).filter(Boolean));
+	const nodeNameSet = new Set(nodes.map((n) => n.name));
 
 	for (const group of nodeGroups) {
-		for (const nodeId of group.nodeIds) {
-			if (!nodeIds.has(nodeId)) {
+		for (const nodeName of group.nodeNames) {
+			if (!nodeNameSet.has(nodeName)) {
 				throw new BadRequestError(
-					`Group "${group.name}" references node ID "${nodeId}" that does not exist in the workflow.`,
+					`Group "${group.name}" references node name "${nodeName}" that does not exist in the workflow.`,
 				);
 			}
 		}

@@ -403,31 +403,33 @@ describe('validateWorkflowNodeGroups', () => {
 		).not.toThrow();
 	});
 
-	it('should pass when all nodeIds reference existing nodes', () => {
+	it('should pass when all nodeNames reference existing nodes', () => {
 		expect(() =>
 			validateWorkflowNodeGroups({
 				nodes: [makeNode('n1'), makeNode('n2')],
-				nodeGroups: [{ id: 'g1', name: 'Group 1', nodeIds: ['n1', 'n2'] }],
+				nodeGroups: [{ id: 'g1', name: 'Group 1', nodeNames: ['Node n1', 'Node n2'] }],
 			}),
 		).not.toThrow();
 	});
 
-	it('should throw when a nodeId does not reference an existing node', () => {
+	it('should throw when a nodeName does not reference an existing node', () => {
 		expect(() =>
 			validateWorkflowNodeGroups({
 				nodes: [makeNode('n1')],
-				nodeGroups: [{ id: 'g1', name: 'My Group', nodeIds: ['n1', 'n999'] }],
+				nodeGroups: [{ id: 'g1', name: 'My Group', nodeNames: ['Node n1', 'Missing'] }],
 			}),
-		).toThrow('Group "My Group" references node ID "n999" that does not exist in the workflow.');
+		).toThrow(
+			'Group "My Group" references node name "Missing" that does not exist in the workflow.',
+		);
 	});
 
-	it('should throw for the first invalid nodeId found', () => {
+	it('should throw for the first invalid nodeName found', () => {
 		expect(() =>
 			validateWorkflowNodeGroups({
 				nodes: [],
-				nodeGroups: [{ id: 'g1', name: 'Empty Group', nodeIds: ['bad1', 'bad2'] }],
+				nodeGroups: [{ id: 'g1', name: 'Empty Group', nodeNames: ['bad1', 'bad2'] }],
 			}),
-		).toThrow('Group "Empty Group" references node ID "bad1"');
+		).toThrow('Group "Empty Group" references node name "bad1"');
 	});
 });
 

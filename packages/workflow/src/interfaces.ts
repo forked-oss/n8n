@@ -3010,7 +3010,7 @@ export type WorkflowId = IWorkflowBase['id'];
 export interface IWorkflowGroup {
 	id: string;
 	name: string;
-	nodeIds: string[];
+	nodeNames: string[];
 }
 
 export interface IWorkflowBase {
