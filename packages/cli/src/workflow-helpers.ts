@@ -126,11 +126,20 @@ export function resolveNodeWebhookIds(workflow: IWorkflowBase, nodeTypes: INodeT
 }
 
 /**
- * Validates that all nodeNames in nodeGroups reference existing node names.
+ * Validates nodeGroups: group names must be unique and all nodeNames must
+ * reference existing nodes in the workflow.
  */
 export function validateWorkflowNodeGroups(workflow: Pick<IWorkflowBase, 'nodes' | 'nodeGroups'>) {
 	const { nodeGroups, nodes } = workflow;
 	if (!nodeGroups || nodeGroups.length === 0) return;
+
+	const seenGroupNames = new Set<string>();
+	for (const group of nodeGroups) {
+		if (seenGroupNames.has(group.name)) {
+			throw new BadRequestError(`Duplicate node group name "${group.name}".`);
+		}
+		seenGroupNames.add(group.name);
+	}
 
 	const nodeNameSet = new Set(nodes.map((n) => n.name));
 

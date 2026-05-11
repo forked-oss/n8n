@@ -3008,7 +3008,6 @@ export interface IWaitingForExecutionSource {
 export type WorkflowId = IWorkflowBase['id'];
 
 export interface IWorkflowGroup {
-	id: string;
 	name: string;
 	nodeNames: string[];
 }

@@ -73,7 +73,7 @@ describe('WorkflowHistoryService', () => {
 			workflow.connections = {};
 			workflow.id = workflowId;
 			workflow.versionId = '456';
-			const nodeGroups = [{ id: 'group1', name: 'Data Fetching', nodeNames: ['node1', 'node2'] }];
+			const nodeGroups = [{ name: 'Data Fetching', nodeNames: ['node1', 'node2'] }];
 
 			// Act
 			await workflowHistoryService.saveVersion(testUser, { ...workflow, nodeGroups }, workflowId);

@@ -71,7 +71,6 @@ export const workflowPinDataSchema = z.custom<IPinData | null>(
 export const workflowMetaSchema = z.record(z.string(), z.unknown()).nullable();
 
 const workflowGroupSchema = z.object({
-	id: z.string().min(1),
 	name: z.string().min(1),
 	nodeNames: z.array(z.string().min(1)),
 });

@@ -147,12 +147,12 @@ describe('calculateWorkflowChecksum', () => {
 	it('should generate different checksums when nodeGroups change', async () => {
 		const workflow1: WorkflowSnapshot = {
 			...baseWorkflow,
-			nodeGroups: [{ id: 'group1', name: 'Group A', nodeNames: ['node1'] }],
+			nodeGroups: [{ name: 'Group A', nodeNames: ['node1'] }],
 		};
 
 		const workflow2: WorkflowSnapshot = {
 			...baseWorkflow,
-			nodeGroups: [{ id: 'group1', name: 'Group B', nodeNames: ['node1'] }],
+			nodeGroups: [{ name: 'Group B', nodeNames: ['node1'] }],
 		};
 
 		const checksum1 = await calculateWorkflowChecksum(workflow1);
@@ -169,7 +169,7 @@ describe('calculateWorkflowChecksum', () => {
 
 		const workflow2: WorkflowSnapshot = {
 			...baseWorkflow,
-			nodeGroups: [{ id: 'group1', name: 'Group A', nodeNames: ['node1'] }],
+			nodeGroups: [{ name: 'Group A', nodeNames: ['node1'] }],
 		};
 
 		const checksum1 = await calculateWorkflowChecksum(workflow1);

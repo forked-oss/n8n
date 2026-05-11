@@ -52,7 +52,7 @@ describe('UpdateWorkflowDto', () => {
 			{
 				name: 'update nodeGroups',
 				request: {
-					nodeGroups: [{ id: 'group1', name: 'Data Fetching', nodeNames: ['node1', 'node2'] }],
+					nodeGroups: [{ name: 'Data Fetching', nodeNames: ['node1', 'node2'] }],
 				},
 			},
 			{
@@ -138,33 +138,23 @@ describe('UpdateWorkflowDto', () => {
 				expectedErrorPath: ['nodeGroups'],
 			},
 			{
-				name: 'nodeGroups with missing id',
-				request: { nodeGroups: [{ name: 'Group', nodeNames: [] }] },
-				expectedErrorPath: ['nodeGroups', 0, 'id'],
-			},
-			{
 				name: 'nodeGroups with missing name',
-				request: { nodeGroups: [{ id: 'g1', nodeNames: [] }] },
+				request: { nodeGroups: [{ nodeNames: [] }] },
 				expectedErrorPath: ['nodeGroups', 0, 'name'],
 			},
 			{
 				name: 'nodeGroups with missing nodeNames',
-				request: { nodeGroups: [{ id: 'g1', name: 'Group' }] },
+				request: { nodeGroups: [{ name: 'Group' }] },
 				expectedErrorPath: ['nodeGroups', 0, 'nodeNames'],
 			},
 			{
-				name: 'nodeGroups with empty id',
-				request: { nodeGroups: [{ id: '', name: 'Group', nodeNames: [] }] },
-				expectedErrorPath: ['nodeGroups', 0, 'id'],
-			},
-			{
 				name: 'nodeGroups with empty name',
-				request: { nodeGroups: [{ id: 'g1', name: '', nodeNames: [] }] },
+				request: { nodeGroups: [{ name: '', nodeNames: [] }] },
 				expectedErrorPath: ['nodeGroups', 0, 'name'],
 			},
 			{
 				name: 'nodeGroups with empty nodeName string',
-				request: { nodeGroups: [{ id: 'g1', name: 'Group', nodeNames: [''] }] },
+				request: { nodeGroups: [{ name: 'Group', nodeNames: [''] }] },
 				expectedErrorPath: ['nodeGroups', 0, 'nodeNames', 0],
 			},
 		])('should fail validation for $name', ({ request, expectedErrorPath }) => {

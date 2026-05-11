@@ -407,7 +407,7 @@ describe('validateWorkflowNodeGroups', () => {
 		expect(() =>
 			validateWorkflowNodeGroups({
 				nodes: [makeNode('n1'), makeNode('n2')],
-				nodeGroups: [{ id: 'g1', name: 'Group 1', nodeNames: ['Node n1', 'Node n2'] }],
+				nodeGroups: [{ name: 'Group 1', nodeNames: ['Node n1', 'Node n2'] }],
 			}),
 		).not.toThrow();
 	});
@@ -416,7 +416,7 @@ describe('validateWorkflowNodeGroups', () => {
 		expect(() =>
 			validateWorkflowNodeGroups({
 				nodes: [makeNode('n1')],
-				nodeGroups: [{ id: 'g1', name: 'My Group', nodeNames: ['Node n1', 'Missing'] }],
+				nodeGroups: [{ name: 'My Group', nodeNames: ['Node n1', 'Missing'] }],
 			}),
 		).toThrow(
 			'Group "My Group" references node name "Missing" that does not exist in the workflow.',
@@ -427,9 +427,21 @@ describe('validateWorkflowNodeGroups', () => {
 		expect(() =>
 			validateWorkflowNodeGroups({
 				nodes: [],
-				nodeGroups: [{ id: 'g1', name: 'Empty Group', nodeNames: ['bad1', 'bad2'] }],
+				nodeGroups: [{ name: 'Empty Group', nodeNames: ['bad1', 'bad2'] }],
 			}),
 		).toThrow('Group "Empty Group" references node name "bad1"');
+	});
+
+	it('should throw when group names are not unique', () => {
+		expect(() =>
+			validateWorkflowNodeGroups({
+				nodes: [makeNode('n1')],
+				nodeGroups: [
+					{ name: 'Duplicate', nodeNames: ['Node n1'] },
+					{ name: 'Duplicate', nodeNames: [] },
+				],
+			}),
+		).toThrow('Duplicate node group name "Duplicate".');
 	});
 });
 
