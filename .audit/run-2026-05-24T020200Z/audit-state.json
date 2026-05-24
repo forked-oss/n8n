@@ -1,0 +1,19 @@
+{
+  "runId": "run-2026-05-24T020200Z",
+  "repo": "n8n",
+  "repoPath": "/agent/repos/n8n",
+  "workspaceDir": "/agent/repos/n8n",
+  "commit": "bb73952fcc9aff4eed0af6bb99fb10f65d48df3d",
+  "startedAt": "2026-05-24T02:10:17Z",
+  "endedAt": "2026-05-24T02:10:21Z",
+  "pipeline": "weekly-substitute-v1",
+  "skipReasons": {
+    "sast": "orchestrate pipeline scripts/cli not deployed in workspace",
+    "orchestrate_post_run": "scripts/cli/orchestrate_post_run.sh not found",
+    "validate_phase_output": "scripts/cli/validate_phase_output.py not found"
+  },
+  "truePositives": {"CRITICAL": 3, "HIGH": 15, "MEDIUM": 3, "LOW": 0},
+  "phasesCompleted": ["pattern_scan", "dependency_audit_partial"],
+  "phasesSkipped": ["sast_cache", "sast_ci", "sast_db", "sast_local", "orchestrate_post_run"],
+  "note": "/audit full pipeline (scripts/cli) not present; lightweight substitute executed."
+}
